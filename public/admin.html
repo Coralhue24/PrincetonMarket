@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrincetonMarket Admin</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<h1>PrincetonMarket</h1>
+<p>Owner Administration Dashboard</p>
+</header>
+
+<main>
+<section id="login">
+<h2>Admin Login</h2>
+<input type="password" id="password" placeholder="Admin password">
+<button onclick="login()">Login</button>
+<p id="message"></p>
+</section>
+
+<div id="dashboard" hidden>
+<h2>Add Product</h2>
+<form id="productForm">
+<input name="name" placeholder="Product name" required>
+<textarea name="description" placeholder="Description"></textarea>
+<input name="price" type="number" placeholder="Price" required>
+<input name="image" type="file" accept="image/*">
+<button>Add Product</button>
+</form>
+
+<h2>Products</h2>
+<div id="products"></div>
+
+<h2>Customer Orders</h2>
+<div id="orders"></div>
+
+<h2>Shop Settings</h2>
+<input id="shopName" placeholder="Shop name">
+<input id="currency" placeholder="Currency">
+<textarea id="paymentInstructions" placeholder="Payment instructions"></textarea>
+<button onclick="saveSettings()">Save Settings</button>
+<button onclick="logout()">Logout</button>
+</div>
+</main>
+
+<script>
+let token = "";
+
+async function login() {
+  const password = document.getElementById("password").value;
+  const response = await fetch("/api/admin/login", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({password})
+  });
+  const result = await response.json();
+
+  if (!result.success) {
+    document.getElementById("message").textContent = "Incorrect password.";
+    return;
+  }
+
+  token = result.token;
+  document.getElementById("login").hidden = true;
+  document.getElementById("dashboard").hidden = false;
+  loadProducts();
+  loadOrders();
+  loadSettings();
+}
+
+async function loadProducts() {
+  const response = await fetch("/api/products");
+  const data = await response.json();
+  document.getElementById("products").innerHTML = data.map(p =>
+    `<p>${p.name} — ₦${p.price}
+    <button onclick="deleteProduct('${p.id}')">Delete</button></p>`
+  ).join("") || "No products yet.";
+}
+
+document.getElementById("productForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const response = await fetch("/api/admin/products", {
+    method: "POST",
+    headers: {"Authorization": "Bearer " + token},
+    body: new FormData(e.target)
+  });
+  if (response.ok) {
+    e.target.reset();
+    loadProducts();
+    alert("Product added!");
+  } else alert("Could not add product.");
+});
+
+async function deleteProduct(id) {
+  if (!confirm("Delete this product?")) return;
+  await fetch("/api/admin/products/" + id, {
+    method: "DELETE",
+    headers: {"Authorization": "Bearer " + token}
+  });
+  loadProducts();
+}
+
+async function loadOrders() {
+  const response = await fetch("/api/admin/orders", {
+    headers: {"Authorization": "Bearer " + token}
+  });
+  const data = await response.json();
+  document.getElementById("orders").innerHTML = data.map(o =>
+    `<p>Order ${o.id} — ${o.name} — ${o.phone} — ${o.status}</p>`
+  ).join("") || "No orders yet.";
+}
+
+async function loadSettings() {
+  const response = await fetch("/api/settings");
+  const data = await response.json();
+  document.getElementById("shopName").value = data.shopName || "";
+  document.getElementById("currency").value = data.currency || "NGN";
+  document.getElementById("paymentInstructions").value =
+    data.paymentInstructions || "";
+}
+
+async function saveSettings() {
+  await fetch("/api/admin/settings", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + token
+    },
+    body: JSON.stringify({
+      shopName: document.getElementById("shopName").value,
+      currency: document.getElementById("currency").value,
+      paymentInstructions: document.getElementById("paymentInstructions").value
+    })
+  });
+  alert("Settings saved!");
+}
+
+function logout() {
+  token = "";
+  location.reload();
+}
+</script>
+</body>
+</html>
