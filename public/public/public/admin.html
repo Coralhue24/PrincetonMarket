@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrincetonMarket | Admin Dashboard</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.panel {background:white;padding:20px;margin:20px 0;border-radius:10px;}
+.hidden {display:none;}
+</style>
+</head>
+<body>
+
+<header>
+<h1>PrincetonMarket</h1>
+<p>Owner Administration Dashboard</p>
+</header>
+
+<main>
+<section class="panel" id="login">
+<h2>Admin Login</h2>
+<input type="password" id="password" placeholder="Admin password">
+<button onclick="login()">Login</button>
+<p id="loginMessage"></p>
+</section>
+
+<div id="dashboard" class="hidden">
+
+<section class="panel">
+<h2>Add New Product</h2>
+<form id="productForm">
+<input name="name" placeholder="Product name" required>
+<textarea name="description" placeholder="Product description"></textarea>
+<input name="price" type="number" placeholder="Price" required>
+<label>Product photo</label>
+<input name="image" type="file" accept="image/*">
+<button type="submit">Add Product</button>
+</form>
+<p id="productMessage"></p>
+</section>
+
+<section class="panel">
+<h2>Manage Products</h2>
+<div id="productList">Loading...</div>
+</section>
+
+<section class="panel">
+<h2>Customer Orders</h2>
+<div id="orderList">Loading...</div>
+</section>
+
+<section class="panel">
+<h2>Shop Settings</h2>
+<input id="shopName" placeholder="Shop name">
+<input id="currency" placeholder="Currency (e.g. NGN)">
+<textarea id="paymentInstructions" placeholder="Payment instructions"></textarea>
+<button onclick="saveSettings()">Save Settings</button>
+<p id="settingsMessage"></p>
+</section>
+
+<button onclick="logout()">Logout</button>
+</div>
+</main>
+
+<script>
+let token = "";
+
+async function login() {
+  const password = document.getElementById("password").value;
+
+  const response = await fetch("/api/admin/login", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({password})
+  });
+
+  const result = await response.json();
+
+  if (!result.success) {
+    document.getElementById("loginMessage").textContent =
+      "Incorrect password. Please try again.";
+    return;
+  }
+
+  token = result.token;
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("dashboard").classList.remove("hidden");
+
+  loadProducts();
+  loadOrders();
+  loadSettings();
+}
+
+async function loadProducts() {
+  const response = await fetch("/api/products");
+  const products = await response.json();
+
+  document.getElementById("productList").innerHTML =
+    products.length ? products.map(p => `
+      <div class="panel">
+        <strong>${escapeHTML(p.name)}</strong>
+        <p>${escapeHTML(p.description || "")}</p>
+        <p>Price: ${Number(p.price).toLocaleString()}</p>
+        <button onclick="deleteProduct('${p.id}')">Delete</button>
+      </div>
+    `).join("") : "No products added yet.";
+}
+
+document.getElementById("productForm").addEventListener("submit", async e => {
+  e.preventDefault();
+
+  const response = await fetch("/api/admin/products", {
+    method: "POST",
+    headers: {"Authorization": "Bearer " + token},
+    body: new FormData(e.target)
+  });
+
+  if (response.ok) {
+    document.getElementById("productMessage").textContent =
+      "Product added successfully!";
+    e.target.reset();
+    loadProducts();
+  } else {
+    document.getElementById("productMessage").textContent =
+      "Could not add product.";
+  }
+});
+
+async function deleteProduct(id) {
+  if (!confirm("Delete this product?")) return;
+
+  await fetch("/api/admin/products/" + id, {
+    method: "DELETE",
+    headers: {"Authorization": "Bearer " + token}
+  });
+
+  loadProducts();
+}
+
+async function loadOrders() {
+  const response = await fetch("/api/admin/orders", {
+    headers: {"Authorization": "Bearer " + token}
+  });
+
+  const orders = await response.json();
+
+  document.getElementById("orderList").innerHTML =
+    orders.length ? orders.map(o => `
+      <div class="panel">
+        <h3>Order ${escapeHTML(o.id)}</h3>
+        <p>Customer: ${escapeHTML(o.name || "")}</p>
+        <p>Phone: ${escapeHTML(o.phone || "")}</p>
+        <p>Address: ${escapeHTML(o.address || "")}</p>
+        <p>Total: ${Number(o.total || 0).toLocaleString()}</p>
+        <p>Status: ${escapeHTML(o.status)}</p>
+        <select id="status-${o.id}">
+          <option>New</option>
+          <option>Processing</option>
+          <option>Shipped</option>
+          <option>Completed</option>
+          <option>Cancelled</option>
+        </select>
+        <button onclick="updateOrder('${o.id}')">Update Status</button>
+      </div>
+    `).join("") : "No customer orders yet.";
+}
+
+async function updateOrder(id) {
+  const status = document.getElementById("status-" + id).value;
+
+  await fetch("/api/admin/orders/" + id, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + token
+    },
+    body: JSON.stringify({status})
+  });
+
+  loadOrders();
+}
+
+async function loadSettings() {
+  const response = await fetch("/api/settings");
+  const settings = await response.json();
+
+  document.getElementById("shopName").value = settings.shopName || "";
+  document.getElementById("currency").value = settings.currency || "NGN";
+  document.getElementById("paymentInstructions").value =
+    settings.paymentInstructions || "";
+}
+
+async function saveSettings() {
+  const settings = {
+    shopName: document.getElementById("shopName").value,
+    currency: document.getElementById("currency").value,
+    paymentInstructions:
+      document.getElementById("paymentInstructions").value
+  };
+
+  const response = await fetch("/api/admin/settings", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + token
+    },
+    body: JSON.stringify(settings)
+  });
+
+  document.getElementById("settingsMessage").textContent =
+    response.ok ? "Settings saved!" : "Could not save settings.";
+}
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;",
+    '"':"&quot;", "'":"&#39;"
+  })[char]);
+}
+
+function logout() {
+  token = "";
+  location.reload();
+}
+</script>
+</body>
+</html>
